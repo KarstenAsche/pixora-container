@@ -1,0 +1,349 @@
+name: Pixora Manual Deployment
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_tag:
+        description: "Git tag to deploy"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pixora-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Pixora
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Validate deployment tag
+        env:
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
+        run: |
+          if ! git show-ref --verify --quiet "refs/tags/$DEPLOY_TAG"; then
+            echo "::error::Git tag does not exist: $DEPLOY_TAG"
+            exit 1
+          fi
+
+          echo "Deployment tag verified: $DEPLOY_TAG"
+      - name: Checkout deployment tag
+        env:
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
+        run: |
+          git checkout --detach "refs/tags/$DEPLOY_TAG"
+          echo "Checked out deployment revision: $(git rev-parse --short HEAD)"
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_HOST_KEY: ${{ vars.VM_SSH_HOST_KEY }}
+        run: |
+          set -eu
+          install -m 700 -d ~/.ssh
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/pixora_deploy
+          chmod 600 ~/.ssh/pixora_deploy
+
+          printf '%s %s\n' "$VM_HOST" "$VM_HOST_KEY" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Verify deployment environment
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'if test -f /var/www/pixora/.env; then
+              echo "Deployment environment exists"
+            else
+              echo "ERROR: Deployment environment missing"
+              exit 1
+            fi'
+      - name: Read previous deployed version
+        id: previous-version
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          PREVIOUS_TAG=$(ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'if test -f /var/www/pixora/.deployed-version; then
+              cat /var/www/pixora/.deployed-version
+            else
+              echo "FIRST_DEPLOYMENT"
+            fi')
+          echo "previous_tag=$PREVIOUS_TAG" >> $GITHUB_OUTPUT
+      - name: Backup previous deployment configuration
+        if: steps.previous-version.outputs.previous_tag != 'FIRST_DEPLOYMENT'
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+         ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'cd /var/www/pixora && \
+            mkdir -p .rollback && \
+            cp compose.yml compose.deploy.yml .rollback/'
+      - name: Backup Pixora database
+        if: steps.previous-version.outputs.previous_tag != 'FIRST_DEPLOYMENT'
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          PREVIOUS_TAG: ${{ steps.previous-version.outputs.previous_tag }}
+        run: |
+          printf '%s\n' "$PREVIOUS_TAG" | ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'set -eu
+            read -r DEPLOY_TAG
+            export DEPLOY_TAG
+            cd /var/www/pixora
+
+            umask 077
+            mkdir -p backups
+
+            BACKUP="backups/pixora-$(date -u +%Y%m%d-%H%M%S).dump"
+
+            if docker compose -f compose.yml -f compose.deploy.yml \
+              exec -T db sh -c \
+              '"'"'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc'"'"' \
+              > "$BACKUP"; then
+              if test -s "$BACKUP" &&
+                docker compose -f compose.yml -f compose.deploy.yml \
+                  exec -T db pg_restore -l < "$BACKUP" > /dev/null; then
+                echo "Database backup validated: $BACKUP"
+              else
+                rm -f "$BACKUP"
+                echo "ERROR: Database backup validation failed"
+                exit 1
+              fi
+            else
+              rm -f "$BACKUP"
+              echo "ERROR: Database backup failed"
+              exit 1
+            fi'
+      - name: Prepare deployment staging
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'install -d -m 700 /var/www/pixora/.staging &&
+              rm -f /var/www/pixora/.staging/compose.yml \
+                    /var/www/pixora/.staging/compose.deploy.yml'
+
+      - name: Transfer Compose files
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          scp \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            compose.yml compose.deploy.yml \
+            "$VM_USER@$VM_HOST:/var/www/pixora/.staging/"
+      - name: Validate staged Compose files
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
+        run: |
+          printf '%s\n' "$DEPLOY_TAG" | ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'set -eu
+            read -r DEPLOY_TAG
+            export DEPLOY_TAG
+            cd /var/www/pixora
+
+            test -s .staging/compose.yml
+            test -s .staging/compose.deploy.yml
+
+            docker compose \
+              --project-directory /var/www/pixora \
+              -f .staging/compose.yml \
+              -f .staging/compose.deploy.yml \
+              config --quiet
+
+            echo "Staged Compose configuration is valid"'
+      - name: Activate Compose files
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'set -eu
+            cd /var/www/pixora
+
+            cp .staging/compose.yml compose.yml.new
+            cp .staging/compose.deploy.yml compose.deploy.yml.new
+
+            mv compose.yml.new compose.yml
+            mv compose.deploy.yml.new compose.deploy.yml
+
+            echo "Compose files activated successfully"'
+
+      - name: Pull Deployment Images
+        id: pull-images
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
+        run: |
+          printf '%s\n' "$DEPLOY_TAG" | ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'read -r DEPLOY_TAG &&
+            export DEPLOY_TAG &&
+            cd /var/www/pixora &&
+            docker compose -f compose.yml -f compose.deploy.yml pull'
+      - name: Start Pixora Container
+        id: start-pixora
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
+        run: |
+          printf '%s\n' "$DEPLOY_TAG" | ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'read -r DEPLOY_TAG &&
+            export DEPLOY_TAG &&
+            cd /var/www/pixora &&
+            docker compose -f compose.yml -f compose.deploy.yml up -d --no-build --wait --wait-timeout 180'
+      - name: Smoke Test Pixora
+        id: smoke-test
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
+        run: |
+          printf '%s\n' "$DEPLOY_TAG" | ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'set -eu
+            read -r DEPLOY_TAG
+            export DEPLOY_TAG
+            cd /var/www/pixora
+
+            FRONTEND_ADDRESS=$(docker compose -f compose.yml -f compose.deploy.yml port frontend 8080)
+
+            echo "Checking Pixora frontend HTTP response..."
+            curl --fail --silent --show-error --max-time 10 \
+              "http://$FRONTEND_ADDRESS/" > /dev/null
+
+            echo "Pixora smoke test passed"'
+      - name: Record successful deployment
+        id: record-deployment
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
+        run: |
+          printf '%s\n' "$DEPLOY_TAG" | ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'set -eu
+            read -r DEPLOY_TAG
+            cd /var/www/pixora
+            printf "%s\n" "$DEPLOY_TAG" > .deployed-version.tmp
+            mv .deployed-version.tmp .deployed-version
+            echo "Deployment version recorded successfully"'
+      - name: Rollback Pixora
+        id: rollback-pixora
+        if: >-
+          ${{
+            failure() &&
+            (
+              steps.pull-images.outcome == 'failure' ||
+              steps.start-pixora.outcome == 'failure' ||
+              steps.smoke-test.outcome == 'failure' ||
+              steps.record-deployment.outcome == 'failure'
+            ) &&
+            steps.previous-version.outputs.previous_tag != '' &&
+            steps.previous-version.outputs.previous_tag != 'FIRST_DEPLOYMENT'
+          }}
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          PREVIOUS_TAG: ${{ steps.previous-version.outputs.previous_tag }}
+        run: |
+          printf '%s\n' "$PREVIOUS_TAG" | ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'set -eu
+            read -r DEPLOY_TAG
+            export DEPLOY_TAG
+            cd /var/www/pixora
+            test -f .rollback/compose.yml
+            test -f .rollback/compose.deploy.yml
+            cp .rollback/compose.yml .rollback/compose.deploy.yml ./
+            docker compose -f compose.yml -f compose.deploy.yml up -d --no-build --wait --wait-timeout 180'
+
+
