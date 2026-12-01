@@ -1,3 +1,4 @@
+# Temporary deployment test trigger
 name: Pixora Manual Deployment
 on:
   workflow_dispatch:
