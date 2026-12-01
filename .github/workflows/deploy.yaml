@@ -7,11 +7,6 @@ on:
         description: "Git tag to deploy"
         required: true
         type: string
-  push:
-    branches:
-      - features/ci-pr-tests
-    paths:
-      - .github/workflows/deploy.yaml
 
 permissions:
   contents: read
