@@ -23,7 +23,6 @@ concurrency:
 jobs:
   deploy:
     name: Deploy Pixora
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-test]')
     runs-on: ubuntu-latest
 
     steps:
@@ -33,7 +32,7 @@ jobs:
           fetch-depth: 0
       - name: Validate deployment tag
         env:
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
 
 
         run: |
@@ -45,7 +44,7 @@ jobs:
           echo "Deployment tag verified: $DEPLOY_TAG"
       - name: Checkout deployment tag
         env:
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
 
 
         run: |
@@ -193,7 +192,7 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
 
 
         run: |
@@ -247,7 +246,7 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
 
 
         run: |
@@ -267,7 +266,7 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
 
 
         run: |
@@ -287,9 +286,7 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
-
-
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
         run: |
           printf '%s\n' "$DEPLOY_TAG" | ssh \
             -i ~/.ssh/pixora_deploy \
@@ -309,16 +306,13 @@ jobs:
             curl --fail --silent --show-error --max-time 10 \
               "http://$FRONTEND_ADDRESS/" > /dev/null
 
-           echo "Simulating deployment failure for rollback test"
-           exit 1'
+           echo "Pixora smoke test passed"'
       - name: Record successful deployment
         id: record-deployment
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
-
-
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
         run: |
           printf '%s\n' "$DEPLOY_TAG" | ssh \
             -i ~/.ssh/pixora_deploy \
