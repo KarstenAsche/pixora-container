@@ -309,7 +309,8 @@ jobs:
             curl --fail --silent --show-error --max-time 10 \
               "http://$FRONTEND_ADDRESS/" > /dev/null
 
-            echo "Pixora smoke test passed"'
+           echo "Simulating deployment failure for rollback test"
+           exit 1'
       - name: Record successful deployment
         id: record-deployment
         env:
