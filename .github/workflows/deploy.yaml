@@ -32,7 +32,8 @@ jobs:
           fetch-depth: 0
       - name: Validate deployment tag
         env:
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-ghcr-1' }}
+          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+
 
         run: |
           if ! git show-ref --verify --quiet "refs/tags/$DEPLOY_TAG"; then
@@ -43,7 +44,8 @@ jobs:
           echo "Deployment tag verified: $DEPLOY_TAG"
       - name: Checkout deployment tag
         env:
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-ghcr-1' }}
+          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+
 
         run: |
           git checkout --detach "refs/tags/$DEPLOY_TAG"
@@ -190,7 +192,8 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-ghcr-1' }}
+          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+
 
         run: |
           printf '%s\n' "$DEPLOY_TAG" | ssh \
@@ -243,7 +246,8 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-ghcr-1' }}
+          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+
 
         run: |
           printf '%s\n' "$DEPLOY_TAG" | ssh \
@@ -262,7 +266,8 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-ghcr-1' }}
+          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+
 
         run: |
           printf '%s\n' "$DEPLOY_TAG" | ssh \
@@ -281,7 +286,8 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-ghcr-1' }}
+          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+
 
         run: |
           printf '%s\n' "$DEPLOY_TAG" | ssh \
@@ -308,7 +314,8 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-ghcr-1' }}
+          DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_tag || 'test-deploy-1' }}
+
 
         run: |
           printf '%s\n' "$DEPLOY_TAG" | ssh \
