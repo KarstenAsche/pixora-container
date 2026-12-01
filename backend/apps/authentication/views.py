@@ -18,7 +18,7 @@ class UsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
 
     def validate(self, attrs: dict) -> dict:
         data = super().validate(attrs)
-        data['user'] = UserSerializer(self.user, context=self.context).data
+        data["user"] = UserSerializer(self.user, context=self.context).data
         return data
 
 
@@ -37,13 +37,13 @@ class RegisterView(APIView):
         user = serializer.save()
 
         refresh = RefreshToken.for_user(user)
-        user_data = UserSerializer(user, context={'request': request}).data
+        user_data = UserSerializer(user, context={"request": request}).data
 
         return Response(
             {
-                'user': user_data,
-                'access': str(refresh.access_token),
-                'refresh': str(refresh),
+                "user": user_data,
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
             },
             status=status.HTTP_201_CREATED,
         )
@@ -55,16 +55,18 @@ class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request: Request) -> Response:
-        refresh_token = request.data.get('refresh')
+        refresh_token = request.data.get("refresh")
         if not refresh_token:
             return Response(
-                {'detail': 'Refresh token is required.'},
+                {"detail": "Refresh token is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
             token = RefreshToken(refresh_token)
             token.blacklist()
         except TokenError as exc:
-            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        return Response({'detail': 'Successfully logged out.'}, status=status.HTTP_200_OK)
+        return Response(
+            {"detail": "Successfully logged out."}, status=status.HTTP_200_OK
+        )
