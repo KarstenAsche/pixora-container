@@ -307,20 +307,42 @@ jobs:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
           DEPLOY_TAG: ${{ inputs.deploy_tag }}
-
-
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
         run: |
-          printf '%s\n' "$DEPLOY_TAG" | ssh \
+          set -euo pipefail
+
+          if [ -z "$GHCR_READ_TOKEN" ]; then
+            echo "::error::GHCR_READ_TOKEN is missing"
+            exit 1
+          fi
+
+          printf '%s\n%s\n' "$DEPLOY_TAG" "$GHCR_READ_TOKEN" | ssh \
             -i ~/.ssh/pixora_deploy \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             -o HostKeyAlgorithms=ssh-ed25519 \
             "$VM_USER@$VM_HOST" \
-            'read -r DEPLOY_TAG &&
-            export DEPLOY_TAG &&
-            cd /var/www/pixora &&
-            docker compose -f compose.yml -f compose.deploy.yml pull'
+            'set -eu
+
+            read -r DEPLOY_TAG
+            export DEPLOY_TAG
+
+            cd /var/www/pixora
+
+            export DOCKER_CONFIG=$(mktemp -d)
+            trap '"'"'rm -rf "$DOCKER_CONFIG"'"'"' EXIT
+
+            docker login ghcr.io \
+              -u karstenasche \
+              --password-stdin
+
+            docker compose \
+              -f compose.yml \
+              -f compose.deploy.yml \
+              pull
+
+            echo "Deployment images pulled successfully"'
       - name: Start Pixora Container
         id: start-pixora
         env:

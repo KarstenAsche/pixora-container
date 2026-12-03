@@ -7,8 +7,7 @@ on:
   push:
     branches: [main]
     tags:
-      - 'v*'
-      - 'test-*'
+      - '*'
 
 permissions:
   contents: read
