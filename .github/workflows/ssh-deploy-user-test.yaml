@@ -24,7 +24,7 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/pixora_deploy
           chmod 600 ~/.ssh/pixora_deploy
-          printf '%s %s\n' "VMHOST""VM_HOST_KEY" > ~/.ssh/known_hosts
+          printf '%s %s\n' "$VM_HOST" "$VM_HOST_KEY" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
       - name: Test deployment user
