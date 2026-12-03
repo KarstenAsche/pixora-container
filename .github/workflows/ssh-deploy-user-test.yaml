@@ -30,6 +30,7 @@ jobs:
       - name: Test deployment user
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
         run: |
           ssh \
             -i ~/.ssh/pixora_deploy \
@@ -37,5 +38,5 @@ jobs:
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             -o HostKeyAlgorithms=ssh-ed25519 \
-            "pixora-deploy@$VM_HOST" \
+            "$VM_USER@$VM_HOST" \
             'whoami && id'
