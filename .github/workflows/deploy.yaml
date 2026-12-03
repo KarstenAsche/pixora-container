@@ -63,20 +63,85 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
+          PIXORA_SECRET_KEY: ${{ secrets.PIXORA_SECRET_KEY }}
+          PIXORA_DB_PASSWORD: ${{ secrets.PIXORA_DB_PASSWORD }}
         run: |
-          ssh \
+          set -eu
+
+          # Check whether the remote .env already exists.
+          if ssh \
             -i ~/.ssh/pixora_deploy \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             -o HostKeyAlgorithms=ssh-ed25519 \
             "$VM_USER@$VM_HOST" \
-            'if test -f /var/www/pixora/.env; then
-              echo "Deployment environment exists"
+            'if test -e /var/www/pixora/.env ||
+                test -L /var/www/pixora/.env; then
+              exit 0
             else
-              echo "ERROR: Deployment environment missing"
+              exit 20
+            fi'; then
+            echo "Existing deployment environment preserved"
+            exit 0
+          else
+            STATUS=$?
+            if [ "$STATUS" -ne 20 ]; then
+              echo "::error::Failed to check remote environment"
               exit 1
+            fi
+          fi
+
+          # Secrets are required only when creating a new .env.
+          if [ -z "$PIXORA_SECRET_KEY" ] || [ -z "$PIXORA_DB_PASSWORD" ]; then
+            echo "::error::Required Pixora secrets are missing"
+            exit 1
+          fi
+
+          # Reject characters not supported by this simple quoting strategy.
+          for VALUE in "$PIXORA_SECRET_KEY" "$PIXORA_DB_PASSWORD"; do
+            case "$VALUE" in
+              *"'"*|*\\*|*$'\n'*|*$'\r'*)
+                echo "::error::Secret contains unsupported characters"
+                exit 1
+                ;;
+            esac
+          done
+
+          # Transfer configuration securely through SSH.
+          {
+            printf "SECRET_KEY='%s'\n" "$PIXORA_SECRET_KEY"
+            printf "DB_PASSWORD='%s'\n" "$PIXORA_DB_PASSWORD"
+            printf 'DB_NAME=pixora\n'
+            printf 'DB_USER=pixora\n'
+            printf 'DB_HOST=db\n'
+            printf 'DB_PORT=5432\n'
+            printf 'DEBUG=False\n'
+            printf 'ALLOWED_HOSTS=localhost,127.0.0.1,backend\n'
+            printf 'CORS_ALLOWED_ORIGINS=http://localhost:4200,http://127.0.0.1:4200\n'
+          } | ssh \
+            -i ~/.ssh/pixora_deploy \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            "$VM_USER@$VM_HOST" \
+            'set -eu
+            cd /var/www/pixora
+            umask 077
+
+            TEMP_ENV=$(mktemp .env.tmp.XXXXXX)
+            trap '"'"'rm -f "$TEMP_ENV"'"'"' EXIT
+
+            cat > "$TEMP_ENV"
+            chmod 600 "$TEMP_ENV"
+
+            if ln "$TEMP_ENV" .env 2>/dev/null; then
+              echo "Deployment environment created"
+            else
+              echo "Deployment environment already exists - preserved"
             fi'
+
       - name: Read previous deployed version
         id: previous-version
         env:
