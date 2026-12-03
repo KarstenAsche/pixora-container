@@ -7,11 +7,6 @@ on:
         description: "Git tag to deploy"
         required: true
         type: string
-  push:
-      branches:
-        - features/ci-pr-tests
-      paths:
-        - .github/workflows/deploy.yaml
 
 permissions:
   contents: read
@@ -32,7 +27,7 @@ jobs:
           fetch-depth: 0
       - name: Validate deployment tag
         env:
-          DEPLOY_TAG: ${{ inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
 
 
         run: |
@@ -44,7 +39,7 @@ jobs:
           echo "Deployment tag verified: $DEPLOY_TAG"
       - name: Checkout deployment tag
         env:
-          DEPLOY_TAG: ${{ inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
 
 
         run: |
@@ -257,7 +252,7 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
 
 
         run: |
@@ -311,7 +306,7 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
           GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
         run: |
           set -euo pipefail
@@ -353,7 +348,7 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
 
 
         run: |
@@ -373,7 +368,7 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
         run: |
           printf '%s\n' "$DEPLOY_TAG" | ssh \
             -i ~/.ssh/pixora_deploy \
@@ -399,7 +394,7 @@ jobs:
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
-          DEPLOY_TAG: ${{ inputs.deploy_tag || 'test-deploy-1' }}
+          DEPLOY_TAG: ${{ inputs.deploy_tag }}
         run: |
           printf '%s\n' "$DEPLOY_TAG" | ssh \
             -i ~/.ssh/pixora_deploy \
