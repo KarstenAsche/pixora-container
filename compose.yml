@@ -59,7 +59,7 @@ services:
       dockerfile: Dockerfile
     image: pixora-frontend:${FRONTEND_VERSION:-1.0.0}
     ports:
-      - "127.0.0.1:${FRONTEND_PORT:-4200}:8080"
+      - "0.0.0.0:${FRONTEND_PORT:-4200}:8080"
     volumes:
       - pixora_static:/usr/share/nginx/html/static:ro
     depends_on:

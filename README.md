@@ -380,6 +380,257 @@ Nginx's default request-body limit initially prevented a 3.25 MB upload. The con
 
 Direct Python dependencies in `backend/requirements.txt` use exact versions (`==`) rather than minimum versions (`>=`). Transitive dependencies are not fully pinned, so this improves but does not guarantee reproducibility.
 
+## Deployment
+
+Pixora uses GitHub Actions, GitHub Container Registry (GHCR), and Docker Compose for its CI/CD pipeline and deployment to an Ubuntu virtual machine.
+
+The deployment process is based on Git tags. Images are built and published by the CI workflow, while deployments are started separately using a manual GitHub Actions workflow.
+
+### **1\. Continuous Integration**
+
+The CI workflow is defined in `.github/workflows/build.yaml`.
+
+It performs the following tasks:
+
+* Runs backend tests and code quality checks.
+* Runs frontend validation and build checks.
+* Builds Docker images for the backend and frontend.
+* Publishes Docker images to GitHub Container Registry on eligible push and tag events.
+* Ensures tests succeed before publishing images.
+
+Pull requests are validated without publishing deployment images.
+
+The workflow does not generate a mutable latest tag. Images are tagged with a commit SHA, and Git tag events additionally produce an image tag matching the Git tag.
+Deployments select explicitly tagged images rather than relying on latest.
+
+### **2\. Docker Images**
+
+The application uses two container images:
+
+| Component | GHCR Image |
+| ----- | ----- |
+| Backend | `ghcr.io/karstenasche/pixora-backend` |
+| Frontend | `ghcr.io/karstenasche/pixora-frontend` |
+
+Both images are published using the corresponding Git tag.
+
+Example:
+
+```
+ghcr.io/karstenasche/pixora-backend:test-deploy-1
+ghcr.io/karstenasche/pixora-frontend:test-deploy-1
+```
+
+The deployment workflow pulls matching backend and frontend image versions.
+
+### **3\. Deployment Workflow**
+
+The deployment workflow is defined in:
+
+```
+.github/workflows/deploy.yaml
+```
+
+It uses the `workflow_dispatch` event and requires a `deploy_tag` input.
+
+The intended deployment process is:
+
+1. Open the GitHub Actions page.
+2. Select **Pixora Manual Deployment**.
+3. Choose **Run workflow**.
+4. Enter an existing Git tag in `deploy_tag`.
+5. Start the workflow.
+
+The workflow validates the Git tag and checks out the corresponding version of the repository.
+
+It then transfers the required Docker Compose configuration to the deployment server and deploys the images associated with that tag.
+
+**Verification status:** The deployment steps have been successfully tested using a temporary push trigger. The final manual `workflow_dispatch` invocation has not yet been tested.
+
+### **4\. Server Configuration**
+
+The deployment target is an Ubuntu virtual machine running Docker and Docker Compose.
+
+Deployment directory:
+
+```
+/var/www/pixora
+```
+
+A dedicated Linux user is used for automated deployments:
+
+```
+pixora-deploy
+```
+
+This user has:
+
+* SSH public-key authentication.
+* Access to Docker and Docker Compose.
+* Ownership of the deployment directory.
+* Access to the required deployment and rollback files.
+* No membership in the `sudo` group.
+
+The deployment user has been tested successfully through GitHub Actions.
+
+**Security note:** Membership in the Docker group provides effectively root-equivalent access on a conventional Docker host. The dedicated deployment account separates responsibilities but is not a complete security boundary.
+
+### **5\. GitHub Actions Configuration**
+
+The deployment workflow requires these GitHub Actions secrets:
+
+| Secret | Purpose |
+| ----- | ----- |
+| `VM_HOST` | Deployment server address |
+| `VM_USER` | SSH deployment user (`pixora-deploy`) |
+| `VM_SSH_KEY` | Private SSH key used by GitHub Actions |
+| `GHCR_READ_TOKEN` | Token with permission to read container packages |
+| `PIXORA_SECRET_KEY` | Application secret used when initializing the environment |
+| `PIXORA_DB_PASSWORD` | Database password used when initializing the environment |
+
+The following GitHub Actions variable is also required:
+
+| Variable | Purpose |
+| ----- | ----- |
+| `VM_SSH_HOST_KEY` | Trusted SSH host key used for host verification |
+
+Secrets must never be committed to the repository or included in workflow logs.
+
+### **6\. Environment Configuration**
+
+The deployment uses a server-side `.env` file located in the deployment directory:
+
+```
+/var/www/pixora/.env
+```
+
+The deployment workflow checks whether the environment file exists.
+
+* If it exists, the workflow preserves the existing file.
+* If it does not exist, the workflow initializes it using the configured GitHub Actions secrets.
+
+The file is restricted to its owner:
+
+```
+chmod 600 /var/www/pixora/.env
+```
+
+The `.env` file must not be stored in version control.
+
+The environment initialization is designed for the configured application secrets. It is not a general-purpose secret migration or rotation mechanism.
+
+### **7\. Image Pull and Deployment**
+
+The deployment workflow authenticates to GHCR using a read-only package token.
+
+The authentication is used to pull the selected backend and frontend images without requiring package publishing permissions on the deployment server.
+
+Docker Compose then starts the application using the specified image tag.
+
+The workflow verifies container health and performs an application smoke test.
+
+If the deployment fails, the workflow executes its rollback procedure.
+
+### **8\. Backup and Rollback**
+
+Before deployment, the workflow preserves relevant deployment configuration and creates a database backup.
+
+Deployment and rollback data are stored under the deployment directory, including:
+
+```
+/var/www/pixora/backups
+/var/www/pixora/.rollback
+```
+
+The deployment workflow records the currently deployed image version in:
+
+```
+/var/www/pixora/.deployed-version
+```
+
+If a deployment step or smoke test fails, the rollback procedure attempts to restore the previous deployment configuration and restart the previous application version.
+
+**Limitations:**
+
+* Automated rollback restores the previous application deployment state but does not automatically restore the PostgreSQL database.
+* Database backups are available for recovery, but database restoration requires a separate controlled procedure.
+* The simulated rollback test did not demonstrate recovery between two different release tags.
+
+### **9\. Deploying an Earlier Version**
+
+An earlier release can be selected by supplying its Git tag to the deployment workflow.
+
+For example:
+
+```
+test-deploy-1
+```
+
+The corresponding backend and frontend images must still be available in GHCR.
+
+The required deployment configuration must also be compatible with that version.
+
+Database schema compatibility must be assessed separately, particularly when reverting an application that introduced database migrations.
+
+### **10\. Monitoring and Verification**
+
+After deployment, the following checks are relevant:
+
+* Backend and database container health.
+* Frontend availability.
+* Application smoke-test result.
+* GitHub Actions deployment status.
+* Application logs when diagnosing failures.
+
+The application has been tested through the VM using an SSH tunnel to the locally exposed frontend port.
+
+The automated smoke test verifies that the frontend returns a successful HTTP response. It does not perform an end-to-end authentication test or validate application-level database operations.
+Docker Compose waits for the configured container startup and health conditions. These checks do not replace functional application testing.
+
+Public availability through a domain or reverse proxy is not established by that test alone.
+
+### **11\. Deployment Test Evidence**
+
+The deployment implementation has been tested using the Git tag:
+
+```
+test-deploy-1
+```
+
+Verified:
+
+* Backend test and build jobs succeeded.
+* Frontend validation and build jobs succeeded.
+* Container images were available in GHCR.
+* Deployment completed successfully through GitHub Actions.
+* SSH authentication with the dedicated `pixora-deploy` user succeeded.
+* Docker permissions and deployment-directory access were verified.
+* A simulated deployment failure exercised the rollback workflow.
+
+Pending verification:
+
+* Manual `workflow_dispatch` execution after the workflow becomes available on the default branch.
+* Full rollback between two distinct release versions.
+* Public application access, if required by the deployment environment.
+
+### **12\. Security Considerations**
+
+The deployment uses the following protections:
+
+* SSH key-based authentication.
+* SSH host-key verification.
+* Dedicated deployment account.
+* GHCR token restricted to package reading for deployment.
+* GitHub Actions secrets for sensitive configuration.
+* Restricted permissions on the production `.env` file.
+* Temporary Docker authentication configuration during image pulls.
+* Git-tag-based version selection instead of `latest`.
+* Separate CI publishing and deployment workflows.
+
+Production deployment should remain restricted to authorized maintainers. Protected GitHub environments can provide an additional approval mechanism.
+
+
+
 ## Troubleshooting
 
 | Symptom | Check / resolution |
