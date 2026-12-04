@@ -1,4 +1,3 @@
-# Temporary deployment test trigger -second run
 name: Pixora Manual Deployment
 on:
   workflow_dispatch:
@@ -279,6 +278,7 @@ jobs:
 
             echo "Staged Compose configuration is valid"'
       - name: Activate Compose files
+        id: activate-compose
         env:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
@@ -415,6 +415,7 @@ jobs:
           ${{
             failure() &&
             (
+              steps.activate-compose.outcome == 'failure' ||
               steps.pull-images.outcome == 'failure' ||
               steps.start-pixora.outcome == 'failure' ||
               steps.smoke-test.outcome == 'failure' ||
