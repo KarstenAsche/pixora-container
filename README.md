@@ -487,6 +487,7 @@ The deployment workflow requires these GitHub Actions secrets:
 | `GHCR_READ_TOKEN` | Token with permission to read container packages |
 | `PIXORA_SECRET_KEY` | Application secret used when initializing the environment |
 | `PIXORA_DB_PASSWORD` | Database password used when initializing the environment |
+| `PIXORA_ALLOWED_HOSTS` | Comma-separated Django allowed hosts, including the deployment server IP |
 
 The following GitHub Actions variable is also required:
 
@@ -587,7 +588,13 @@ The application has been tested through the VM using an SSH tunnel to the locall
 The automated smoke test verifies that the frontend returns a successful HTTP response. It does not perform an end-to-end authentication test or validate application-level database operations.
 Docker Compose waits for the configured container startup and health conditions. These checks do not replace functional application testing.
 
-Public availability through a domain or reverse proxy is not established by that test alone.
+#### **Public Access**
+Pixora is accessible through the deployment server's public IP address on TCP port 4200:
+http://<SERVER-IP>:4200
+The frontend is published through Docker on 0.0.0.0:4200. Django's ALLOWED_HOSTS configuration includes the server's public IP address.
+Public frontend access and user registration have been successfully tested with deployment tag test-deploy-2.
+The application currently uses unencrypted HTTP. Only disposable test credentials should be used until HTTPS is configured.
+
 
 ### **11\. Deployment Test Evidence**
 
