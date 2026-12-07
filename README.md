@@ -19,6 +19,7 @@ This project covers **local containerization and verification only**. Image publ
 - [Persistence](#persistence)
 - [Testing and verification](#testing-and-verification)
 - [Technical decisions and challenges](#technical-decisions-and-challenges)
+- [Deployment](#deployment)
 - [Troubleshooting](#troubleshooting)
 - [Security and scope](#security-and-scope)
 
