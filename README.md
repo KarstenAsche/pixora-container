@@ -477,23 +477,58 @@ The deployment user has been tested successfully through GitHub Actions.
 
 ### **5\. GitHub Actions Configuration**
 
-The deployment workflow requires these GitHub Actions secrets:
+#### Production Environment
+
+The deployment workflow uses the GitHub Actions environment `production`.
+
+The environment is configured with the following restrictions:
+
+- Deployments are restricted to the `main` branch.
+- Deployment credentials are stored as environment secrets.
+- Server-specific configuration is stored as environment variables.
+- No required reviewers are configured.
+
+The deployment workflow references the environment using
+`environment: production`.
+
+##### Environment Secrets
 
 | Secret | Purpose |
-| ----- | ----- |
+|---|---|
 | `VM_HOST` | Deployment server address |
 | `VM_USER` | SSH deployment user (`pixora-deploy`) |
 | `VM_SSH_KEY` | Private SSH key used by GitHub Actions |
-| `GHCR_READ_TOKEN` | Token with permission to read container packages |
-| `PIXORA_SECRET_KEY` | Application secret used when initializing the environment |
-| `PIXORA_DB_PASSWORD` | Database password used when initializing the environment |
-| `PIXORA_ALLOWED_HOSTS` | Comma-separated Django allowed hosts, including the deployment server IP |
+| `GHCR_READ_TOKEN` | Read-only access to GHCR packages |
+| `PIXORA_SECRET_KEY` | Django application secret |
+| `PIXORA_DB_PASSWORD` | PostgreSQL database password |
 
-The following GitHub Actions variable is also required:
+##### Environment Variables
 
 | Variable | Purpose |
-| ----- | ----- |
-| `VM_SSH_HOST_KEY` | Trusted SSH host key used for host verification |
+|---|---|
+| `VM_SSH_HOST_KEY` | Trusted SSH host key for verification |
+| `PIXORA_ALLOWED_HOSTS` | Comma-separated Django allowed hosts |
+
+##### Deployment Restrictions
+
+The environment separates deployment credentials from general
+repository configuration.
+
+The workflow deploys a selected Git-tagged version. Its execution
+branch must satisfy the environment's deployment branch restrictions.
+
+Currently, only `main` is permitted to deploy to `production`.
+
+No required reviewers are configured. Therefore, deployments do
+not require an additional approval from another person.
+
+##### Verification Status
+
+The production environment configuration has been implemented,
+but it has not yet been verified through a complete deployment run.
+
+The manual `workflow_dispatch` execution will be tested after
+mentor approval and the merge into `main`.
 
 Secrets must never be committed to the repository or included in workflow logs.
 
@@ -613,6 +648,17 @@ Verified:
 * SSH authentication with the dedicated `pixora-deploy` user succeeded.
 * Docker permissions and deployment-directory access were verified.
 * A simulated deployment failure exercised the rollback workflow.
+
+#### GitHub Actions Evidence
+
+- [Successful deployment of test-deploy-2](https://github.com/KarstenAsche/pixora-container/actions/runs/47327538527)
+
+The deployment was executed using a temporary push trigger
+on the development branch.
+
+The regular manual `workflow_dispatch` execution remains
+pending verification after mentor approval and merge into `main`.
+
 
 Pending verification:
 
