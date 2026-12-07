@@ -20,15 +20,15 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = [
-            'id',
-            'username',
-            'email',
-            'bio',
-            'avatar',
-            'follower_count',
-            'following_count',
-            'post_count',
-            'created_at',
+            "id",
+            "username",
+            "email",
+            "bio",
+            "avatar",
+            "follower_count",
+            "following_count",
+            "post_count",
+            "created_at",
         ]
         read_only_fields = fields
 
@@ -39,10 +39,10 @@ class UserProfileSerializer(UserSerializer):
     is_followed_by_current_user = serializers.SerializerMethodField()
 
     class Meta(UserSerializer.Meta):
-        fields = UserSerializer.Meta.fields + ['is_followed_by_current_user']
+        fields = UserSerializer.Meta.fields + ["is_followed_by_current_user"]
 
     def get_is_followed_by_current_user(self, obj: Any) -> bool:
-        request = self.context.get('request')
+        request = self.context.get("request")
         if request is None or not request.user.is_authenticated:
             return False
         return Follow.objects.filter(follower=request.user, following=obj).exists()
@@ -51,28 +51,36 @@ class UserProfileSerializer(UserSerializer):
 class UserRegistrationSerializer(serializers.ModelSerializer):
     """Serializer for registering a new user."""
 
-    password = serializers.CharField(write_only=True, min_length=8, style={'input_type': 'password'})
-    confirm_password = serializers.CharField(write_only=True, style={'input_type': 'password'}, label='Confirm password')
+    password = serializers.CharField(
+        write_only=True, min_length=8, style={"input_type": "password"}
+    )
+    confirm_password = serializers.CharField(
+        write_only=True, style={"input_type": "password"}, label="Confirm password"
+    )
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'email', 'password', 'confirm_password']
+        fields = ["id", "username", "email", "password", "confirm_password"]
 
     def validate_password(self, value: str) -> str:
         if len(value) < 8:
-            raise serializers.ValidationError('Password must be at least 8 characters long.')
+            raise serializers.ValidationError(
+                "Password must be at least 8 characters long."
+            )
         if value.isdigit():
-            raise serializers.ValidationError('Password cannot be entirely numeric.')
+            raise serializers.ValidationError("Password cannot be entirely numeric.")
         return value
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
-        if attrs['password'] != attrs['confirm_password']:
-            raise serializers.ValidationError({'confirmPassword': 'Passwords do not match.'})
+        if attrs["password"] != attrs["confirm_password"]:
+            raise serializers.ValidationError(
+                {"confirmPassword": "Passwords do not match."}
+            )
         return attrs
 
     def create(self, validated_data: dict[str, Any]) -> User:
-        validated_data.pop('confirm_password')
-        password = validated_data.pop('password')
+        validated_data.pop("confirm_password")
+        password = validated_data.pop("password")
         user = User(**validated_data)
         user.set_password(password)
         user.save()
@@ -84,11 +92,11 @@ class UserUpdateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ['bio', 'avatar', 'email']
+        fields = ["bio", "avatar", "email"]
         extra_kwargs = {
-            'email': {'required': False},
-            'bio': {'required': False},
-            'avatar': {'required': False},
+            "email": {"required": False},
+            "bio": {"required": False},
+            "avatar": {"required": False},
         }
 
 
@@ -100,5 +108,5 @@ class FollowSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Follow
-        fields = ['id', 'follower', 'following', 'created_at']
+        fields = ["id", "follower", "following", "created_at"]
         read_only_fields = fields

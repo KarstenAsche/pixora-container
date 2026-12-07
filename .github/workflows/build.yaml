@@ -1,0 +1,162 @@
+name: docker-image-build-pixora
+
+on: 
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+  push:
+    branches: [main]
+    tags:
+      - '**'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/testing.yaml
+
+  build-backend:
+    name: Build Backend
+    needs: tests
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - 
+        name: Checkout repository 
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - 
+        name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - 
+        name: Docker meta
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/karstenasche/pixora-backend
+          flavor: |
+            latest=false
+          tags: |
+            type=ref,event=tag
+            type=sha
+      -
+        name: Build and Push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          push: false
+          file: backend/Dockerfile
+          context: backend
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  build-frontend:
+    name: Build Frontend
+    needs: tests
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - 
+        name: Checkout repository 
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - 
+        name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      -
+        name: Docker meta
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/karstenasche/pixora-frontend
+          flavor: |
+            latest=false
+          tags: |
+            type=ref,event=tag
+            type=sha
+      -
+        name: Build and Push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          push: false
+          file: frontend/Dockerfile
+          context: frontend
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  publish-images:
+    name: Publish Images to GHCR
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    needs: tests
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - 
+        name: Checkout repository 
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - 
+        name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      -
+        name: Docker meta backend
+        id: backend-meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/karstenasche/pixora-backend
+          flavor: |
+            latest=false
+          tags: |
+            type=ref,event=tag
+            type=sha
+      -
+        name: Docker meta frontend
+        id: frontend-meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/karstenasche/pixora-frontend
+          flavor: |
+            latest=false
+          tags: |
+            type=ref,event=tag
+            type=sha
+      -
+        name: Login to GitHub Container Registry 
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      -
+        name: Build image Backend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          push: false
+          file: backend/Dockerfile
+          context: backend
+          load: true
+          tags: ${{ steps.backend-meta.outputs.tags }}
+          labels: ${{ steps.backend-meta.outputs.labels }}
+      -
+        name: Build image Frontend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          push: false
+          file: frontend/Dockerfile
+          context: frontend
+          load: true
+          tags: ${{ steps.frontend-meta.outputs.tags }}
+          labels: ${{ steps.frontend-meta.outputs.labels }}
+      -
+        name: Push image Backend
+        run: docker image push --all-tags ghcr.io/karstenasche/pixora-backend
+      -
+        name: Push image Frontend
+        run: docker image push --all-tags ghcr.io/karstenasche/pixora-frontend
+
+
+      
+      
